@@ -101,7 +101,7 @@ def render(job_id: str, bid: str, skin_key: str, *, osr_path: Path | None,
            scroll: float, bg_dim: float, range_s: str | None,
            width: int, height: int, work_dir: Path, out_path: Path,
            ffmpeg: str, progress: ProgressFn, audio_path: Path | None = None,
-           bitrate_kbps: int = 0,
+           bitrate_kbps: int = 0, nsv: bool = False,
            chrome_host: str = "127.0.0.1", chrome_port: int = 9222,
            timeout: float = 1800.0) -> Path:
     """Render via the page and return the finished file path."""
@@ -195,6 +195,14 @@ def render(job_id: str, bid: str, skin_key: str, *, osr_path: Path | None,
             _set_input(cdp, sid, "scrollSpeed", str(scroll), "change")
         if bg_dim is not None:
             _set_input(cdp, sid, "bgDim", str(int(round(bg_dim * 100))), "input")
+        if nsv:
+            # 无变速：勾选页面上的 NSV 开关（恒定下落速度，忽略 SV/BPM 变速）
+            cdp.evaluate(
+                "(() => { const el = document.getElementById('nsvToggle');"
+                " if (!el) return false; el.checked = true;"
+                " el.dispatchEvent(new Event('change', {bubbles: true})); return true; })()",
+                session=sid,
+            )
 
         progress(8, "加载谱面…")
         cdp.evaluate("window.__maniaAutomation = true", session=sid)

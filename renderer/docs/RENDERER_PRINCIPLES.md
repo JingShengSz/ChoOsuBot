@@ -56,7 +56,8 @@
 ### 3.2 TimingPoints
 
 - **红线**（uninherited=1）：`bpm = 60000 / beatLength`（`Timing.kt`）。
-- 绿线：SV，本版滚动不用 Multiplier，只取红线做 BPM 显示。
+- **绿线**（uninherited=0）：SV，`scroll_speed = 100 / -beatLength`（lazer `LegacyBeatmapDecoder`）。
+- 默认滚动 = lazer 式 **Sequential 变速**（`scroll.py` 移植）：每条 timing 的滚动倍率 = `SV × 最常见 BeatLength ÷ 当前 BeatLength`（mania 原生图 Velocity=1、`BaseBeatLength=GetMostCommonBeatLength()`，即 **BPM 变化本身也改变下落速度**），沿时间轴积分出位移；`--nsv` / `nsv=1` 切回 Constant 恒速。
 - **BPM Counter** = 当前时刻之前最近一条红线的 BPM（多段变速会随时间跳变）。
 
 ### 3.3 难度字段
@@ -216,7 +217,7 @@ scale             = lengthToHitPosition / (768 - DEFAULT_HIT_POSITION)
 TimeRange         = TimeRange_raw × rate × scale // 保持 px/ms 恒定
 ```
 
-坐标（Constant 简化；本版未做 Sequential/SV 积分）：
+坐标（默认 Sequential 变速：位移 = 滚动倍率沿时间积分，`scroll.py`；NSV 时退化为 Constant）：
 
 ```
 Y(t) = hit_y − (t − now) / TimeRange × scrollLength
@@ -435,7 +436,7 @@ python -m mania_render --id 5838687 --skin "D:\osu-lazer\exports\....osk" --rang
 
 ## 15. 已知边界
 
-- 滚动为 **Constant**，未实现 Sequential / SV Multiplier（复杂变速图与实机可能有差）。
+- 滚动默认为 lazer 式 **Sequential 变速**（SV 绿线与 BPM 变化均生效）；`--nsv` / API `nsv=1` 为 Constant 恒速。谱面无红线时退化为恒速。
 - 无 Replay 时误差条不出现（约定）。
 - owc 的 `lightingN/L` 为空，无打击闪属预期。
 - 联机 HUD 只跳过、不画占位。

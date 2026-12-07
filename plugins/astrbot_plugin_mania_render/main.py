@@ -759,6 +759,8 @@ class ManiaRenderPlugin(Star):
                     form.add_field("engine", engine)
                 if opts.get("range"):
                     form.add_field("range", str(opts["range"]))
+                if opts.get("nsv"):
+                    form.add_field("nsv", "1")
                 if opts.get('platform'):
                     form.add_field('platform', opts['platform'])
                 if osr_bytes:
@@ -942,7 +944,12 @@ class ManiaRenderPlugin(Star):
         "f": "fps", "fps": "fps", "帧率": "fps",
         "from": "from", "to": "to", "起": "from", "止": "to",
         "platform": "platform", "平台": "platform",
+        "nsv": "nsv", "无变速": "nsv",
     }
+
+    # Flags that take no value: `-nsv` alone turns the option on. Everything else in
+    # OPTION_ALIASES consumes the next token as its value.
+    BOOL_FLAGS = frozenset({"nsv"})
 
     @staticmethod
     def _parse_options(text: str, strict: bool = False) -> tuple[dict, str | None]:
@@ -1002,7 +1009,10 @@ class ManiaRenderPlugin(Star):
             if tok.startswith("-") and len(tok) > 1:
                 key = aliases.get(tok.lstrip("-").lower())
                 if key:
-                    pending, pending_flag = key, tok
+                    if key in ManiaRenderPlugin.BOOL_FLAGS:
+                        opts[key] = True
+                    else:
+                        pending, pending_flag = key, tok
                 continue
             if tok in bare:
                 pending, pending_flag = bare[tok], tok
@@ -1047,7 +1057,7 @@ class ManiaRenderPlugin(Star):
         return (
             "认不出这些选项：" + "、".join(dict.fromkeys(bad))
             + "\n可用的选项：-s 皮肤 / -v 滚动速度 / -d 背景暗度 / "
-              "-r 720|1080 / -f 帧率 / --from 秒 --to 秒"
+              "-r 720|1080 / -f 帧率 / --from 秒 --to 秒 / -nsv 无变速"
         )
 
     @staticmethod
@@ -1108,6 +1118,14 @@ class ManiaRenderPlugin(Star):
             if end - start > 120:
                 return {}, "单次片段最长 120 秒"
             out["range"] = f"{start:g}-{end:g}"
+        if opts.get("nsv"):
+            v = opts["nsv"]
+            if v is True or str(v).strip().lower() in ("1", "true", "yes", "on"):
+                out["nsv"] = "1"
+            elif str(v).strip().lower() in ("0", "false", "no", "off"):
+                pass
+            else:
+                return {}, "nsv 是无值开关：用 -nsv 或 nsv=1"
         return out, None
 
     # ───────────────────── score link → replay (automatic) ─────────────────────
