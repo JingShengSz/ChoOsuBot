@@ -231,6 +231,13 @@ class Renderer:
         for h in self.bm.hit_objects:
             if h.is_hold:
                 self._max_hold_ms = max(self._max_hold_ms, h.end_time - h.start_time)
+        # 物件可见窗口（毫秒）。恒速时 3×time_range 足够；变速（Sequential）下慢速段
+        # （倍率 < 1）的 note 在屏上停留 time_range/multiplier 毫秒，窗口必须盖住最小倍率段，
+        # 否则 note 会到屏幕附近才突然出现。
+        span_mult = 3.0
+        if geom.scroll is not None:
+            span_mult = max(3.0, 1.25 / max(0.05, geom.scroll.min_multiplier))
+        self._window_span_ms = geom.time_range * span_mult + self._max_hold_ms
 
     def __getstate__(self):
         state = self.__dict__.copy()
@@ -443,7 +450,7 @@ class Renderer:
         # windowed hit objects — span must include max LN length or long holds vanish mid-body
         from bisect import bisect_left, bisect_right
 
-        span = self.geom.time_range * 3 + self._max_hold_ms
+        span = self._window_span_ms
         lo = bisect_left(self._obj_starts, now_ms - span)
         hi = bisect_right(self._obj_starts, now_ms + span)
         for h in self._objs[lo:hi]:
@@ -873,7 +880,7 @@ class Renderer:
         """True when no notes/LNs/lights can touch the scroll band."""
         from bisect import bisect_left, bisect_right
 
-        span = self.geom.time_range * 3
+        span = self._window_span_ms
         if bisect_right(self._obj_starts, now_ms + span) > bisect_left(self._obj_starts, now_ms - span):
             return False
         lo = bisect_left(self._hold_starts, now_ms - span)
