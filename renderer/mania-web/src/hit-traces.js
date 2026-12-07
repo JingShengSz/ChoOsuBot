@@ -1,4 +1,6 @@
 // Mania-Replay-Master judgement colours, independent of the selected skin.
+import { scrollOffsetPx } from './scroll.js';
+
 export const HIT_COLOURS = {
   perfect: [255,255,255], great: [255,210,55], good: [121,208,32],
   ok: [30,104,197], meh: [225,52,155], miss: [255,0,0],
@@ -66,7 +68,7 @@ export function buildHitTraces(match, replay, keys) {
 
 export function hitTraceRects(traces, g, nowMs, height = 1080) {
   if (!g || !(g.timeRange > 0)) return [];
-  const yAt = t => g.hitY - (t-nowMs)/g.timeRange*g.hitY;
+  const yAt = t => g.hitY - scrollOffsetPx(g, t, nowMs);
   const rects = [];
   const thick = Math.max(2, 2*g.scale);
   const floor = Math.min(height,g.hitY);

@@ -38,7 +38,9 @@ export function parseOsu(text) {
       const p = s.split(',');
       const time = +p[0], beatLen = +p[1];
       const isRed = p.length < 7 || +p[6] === 1;
-      if (isRed && beatLen > 0) bm.timings.push({ time, bpm: 60000 / beatLen, isRed: true });
+      // 绿线（负 beatLength = SV 倍率）也要保留：Sequential 变速滚动（scroll.js）用它。
+      // BPM 显示只看 isRed（getBPM 已过滤）。
+      bm.timings.push({ time, beatLen, isRed, bpm: isRed && beatLen > 0 ? 60000 / beatLen : 0 });
     } else if (section === 'hitobjects') {
       const p = s.split(',');
       const x = +p[0], time = +p[2], type = +p[3];
