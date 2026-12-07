@@ -7,6 +7,7 @@ import { DrawerUI } from './drawer-ui.js';
 import { matchMalodyReplay } from './malody-replay.js';
 import { applyMalodyMods } from './malody-mods.js';
 import { buildHitTraces, hitTraceRects, noteHasEnded } from './hit-traces.js';
+import { buildScrollModel, scrollOffsetPx, svSpanMultiplier } from './scroll.js';
 import { errorBarState, errorColour } from './error-bar.js';
 import { sceneTimeline, introArrow, resultTransition } from './scene-flow.js';
 import { ReplayIndex, timeWindow, upperBound } from './frame-index.js';
@@ -35,6 +36,13 @@ let audio = $('audio');
 let playing = false;
 let animFrame = 0;
 let scrollSpeed = 30;
+// NSV（无变速）：勾选后 scrollModel=null，下落恒速；默认按 lazer Sequential 变速。
+let nsv = new URLSearchParams(location.search).get('nsv') === '1';
+let scrollModel = null;
+function refreshScrollModel() {
+  scrollModel = (!nsv && beatmap) ? buildScrollModel(beatmap) : null;
+  if (geometry) geometry.scroll = scrollModel;
+}
 let seekDragging = false;
 let skinList = [];
 // hit matching for combo / errors
@@ -228,6 +236,7 @@ function applyIni() {
   if (!ini || !beatmap) return;
   block = ini.forKeys(beatmap.keys);
   geometry = buildGeometry(block, beatmap.keys);
+  geometry.scroll = scrollModel;
 }
 
 // ── where the API lives ─────────────────────────────────────────────────────
@@ -602,8 +611,11 @@ function getJudgeCounts(nowMs) { return indexedFrame().counts(nowMs);
 
 function getBPM(nowMs) {
   if (!beatmap.timings || !beatmap.timings.length) return 0;
-  let chosen = beatmap.timings[0];
-  for (const t of beatmap.timings) { if (t.time <= nowMs) chosen = t; else break; }
+  // timings 现在含 SV 绿线（isRed=false），BPM 只看红线
+  const reds = beatmap.timings.filter(t => t.isRed);
+  if (!reds.length) return 0;
+  let chosen = reds[0];
+  for (const t of reds) { if (t.time <= nowMs) chosen = t; else break; }
   return (chosen.bpm || 0) * (+$('playSpeed').value||1);
 }
 
@@ -959,6 +971,7 @@ async function loadFromBid(bid) {
   const osuRes = await fetch(`${API}/beatmap_osu/${bid}`);
   if (!osuRes.ok) throw new Error('谱面获取失败');
   beatmap = parseOsu(await osuRes.text());
+  refreshScrollModel();
   info.textContent = `${beatmap.title} [${beatmap.version}]  ${beatmap.keys}K → 获取音频…`;
 
   const metaRes = await fetch(`${API}/beatmap_meta?bid=${bid}`);
@@ -1029,6 +1042,7 @@ async function loadFromOsr(file, fallbackBid = null) {
   const osuRes = await fetch(`${API}/beatmap_osu/${bid}`);
   if (!osuRes.ok) throw new Error('.osu 下载失败');
   beatmap = parseOsu(await osuRes.text());
+  refreshScrollModel();
   beatmap.resultMeta = meta;
   if (meta.difficultyrating) beatmap.starRating = +meta.difficultyrating;
   if (!beatmap.bgFilename && meta.background_filename) beatmap.bgFilename = meta.background_filename;
@@ -1264,6 +1278,15 @@ $('btnClearOsr').addEventListener('click', () => {
   info.textContent = '已取消回放，切换到自动播放';
 });
 
+if ($('nsvToggle')) {
+  $('nsvToggle').checked = nsv;
+  $('nsvToggle').addEventListener('change', () => {
+    nsv = $('nsvToggle').checked;
+    refreshScrollModel();
+    if (beatmap && ini) drawFrame(audio.currentTime * 1000 || 0);
+  });
+}
+
 $('scrollSpeed').addEventListener('change', () => {
   scrollSpeed = +$('scrollSpeed').value || 30;
   if (beatmap && ini) { applyIni(); drawFrame(audio.currentTime * 1000 || 0); }
@@ -1477,12 +1500,14 @@ function drawFrame(nowMs) {
   };
 
   const index=indexedFrame();
-  const start=nowMs+(g.hitY-VIEW_H-100)*g.timeRange/g.hitY;
-  const end=nowMs+(g.hitY+100)*g.timeRange/g.hitY;
+  // 变速（Sequential）下慢速段 note 在屏上停留 timeRange/minMult 毫秒，窗口必须盖住
+  const svSpan = svSpanMultiplier(g) * g.timeRange;
+  const start=nowMs-Math.max((VIEW_H-g.hitY+100)*g.timeRange/g.hitY, svSpan);
+  const end=nowMs+Math.max((g.hitY+100)*g.timeRange/g.hitY, svSpan);
   for (const h of index.notes.visible(start,end)) {
     const t1 = h.time, t2 = h.isHold ? h.endTime : h.time;
-    const y1 = g.hitY - (t1 - nowMs) / g.timeRange * g.hitY;
-    const y2 = h.isHold ? g.hitY - (t2 - nowMs) / g.timeRange * g.hitY : y1;
+    const y1 = g.hitY - scrollOffsetPx(g, t1, nowMs);
+    const y2 = h.isHold ? g.hitY - scrollOffsetPx(g, t2, nowMs) : y1;
     const margin = 100;
     if (Math.max(y1, y2) < -margin || Math.min(y1, y2) > VIEW_H + margin) continue;
     const col = h.column;

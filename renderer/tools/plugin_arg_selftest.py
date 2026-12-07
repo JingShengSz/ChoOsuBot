@@ -7,7 +7,8 @@ from __future__ import annotations
 import pathlib
 import re
 
-MAIN = pathlib.Path(__file__).resolve().parents[1] / "astrbot_plugin_mania_render" / "main.py"
+MAIN = (pathlib.Path(__file__).resolve().parents[2]
+        / "plugins" / "astrbot_plugin_mania_render" / "main.py")
 
 
 def load_helpers() -> dict:
@@ -19,14 +20,21 @@ def load_helpers() -> dict:
         m = re.search(rf"^{name} = (\{{[^}}]*\}}|[^\n]+)", src, re.M)
         if m:
             exec(f"{name} = {m.group(1)}", ns)  # noqa: S102
-    # `_parse_options` reads `ManiaRenderPlugin.BARE_ALIASES` off the class
-    m = re.search(r"    BARE_ALIASES = \{.*?\n    \}", src, re.S)
-    if not m:
-        raise SystemExit("could not find BARE_ALIASES in main.py")
-    bare_src = "\n".join(line[4:] if line.startswith("    ") else line
-                         for line in m.group(0).splitlines())
-    exec(bare_src, ns)  # noqa: S102
-    ns["ManiaRenderPlugin"] = type("ManiaRenderPlugin", (), {"BARE_ALIASES": ns["BARE_ALIASES"]})
+    # `_parse_options` reads these constants off the plugin class
+    for name, pattern in (("BARE_ALIASES", r"    BARE_ALIASES = \{.*?\n    \}"),
+                          ("OPTION_ALIASES", r"    OPTION_ALIASES = \{.*?\n    \}"),
+                          ("BOOL_FLAGS", r"    BOOL_FLAGS = [^\n]+")):
+        m = re.search(pattern, src, re.S)
+        if not m:
+            raise SystemExit(f"could not find {name} in main.py")
+        block = "\n".join(line[4:] if line.startswith("    ") else line
+                          for line in m.group(0).splitlines())
+        exec(block, ns)  # noqa: S102
+    ns["ManiaRenderPlugin"] = type("ManiaRenderPlugin", (), {
+        "BARE_ALIASES": ns["BARE_ALIASES"],
+        "OPTION_ALIASES": ns["OPTION_ALIASES"],
+        "BOOL_FLAGS": ns["BOOL_FLAGS"],
+    })
     for name in ("_parse_options", "_normalise"):
         m = re.search(rf"    @staticmethod\n    def {name}\(.*?\n(?=    @|    async def|    def )", src, re.S)
         if not m:
@@ -49,6 +57,10 @@ CASES = [
     ("2467450 -r 480", "bad resolution -> error"),
     ("2467450 --from 30 --to 10", "end before start -> error"),
     ("abc", "no id -> caller handles"),
+    ("2467450 -nsv", "nsv bool flag"),
+    ("2467450 -nsv -v 25", "nsv must not eat the next flag"),
+    ("2467450 nsv=1", "nsv key=value form"),
+    ("2467450 nsv=0", "nsv=0 stays off"),
 ]
 
 

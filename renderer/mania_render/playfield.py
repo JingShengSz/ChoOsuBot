@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from .models import ManiaSkinBlock, OsuBeatmap
+from .scroll import ScrollModel
 
 # lazer constants (osu-master DrawableManiaRuleset / Stage / LegacyManiaSkinConfiguration)
 MIN_TIME_RANGE = 290.0
@@ -30,12 +31,15 @@ class PlayfieldGeometry:
     time_range: float  # ms over scroll_len
     upside_down: bool
     scale: float  # 768-space → view
+    # lazer Sequential 变速模型；None = NSV（Constant 恒速）
+    scroll: ScrollModel | None = None
 
 
 def build_geometry(
     block: ManiaSkinBlock,
     scroll_speed: float = 30.0,
     rate: float = 1.0,
+    scroll: ScrollModel | None = None,
 ) -> PlayfieldGeometry:
     keys = block.keys
     widths = block.column_width or [48.0] * keys
@@ -82,12 +86,21 @@ def build_geometry(
         time_range=time_range,
         upside_down=block.upside_down,
         scale=view_scale,
+        scroll=scroll,
     )
 
 
 def y_for_time(geom: PlayfieldGeometry, t_ms: float, now_ms: float) -> float:
-    """Constant scroll: position along scroll axis from current-time origin (hit line)."""
-    rel = (t_ms - now_ms) / geom.time_range * geom.scroll_len
+    """Position along scroll axis from current-time origin (hit line).
+
+    geom.scroll 存在时走 lazer Sequential：位移 = 积分位移差 / time_range × scroll_len，
+    SV 绿线与 BPM 变化（相对最常见 BeatLength）都会改变下落速度；
+    否则是 Constant（NSV）：整屏恒为 time_range 毫秒。
+    """
+    if geom.scroll is not None:
+        rel = (geom.scroll.position_at(t_ms) - geom.scroll.position_at(now_ms)) / geom.time_range * geom.scroll_len
+    else:
+        rel = (t_ms - now_ms) / geom.time_range * geom.scroll_len
     return (geom.hit_y - rel) if not geom.upside_down else (geom.hit_y + rel)
 
 

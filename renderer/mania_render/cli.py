@@ -9,6 +9,7 @@ from .fetch import load_beatmap_by_id, parse_range
 from .osr import parse_osr
 from .playfield import build_geometry
 from .renderer import Renderer
+from .scroll import build_scroll_model, summarize
 from .skin import load_skin
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -92,6 +93,11 @@ def main(argv: list[str] | None = None) -> int:
         help="片头引入秒数；range 从 0 起时默认 1.0s，便于 note 滚入",
     )
     p.add_argument("--scroll-speed", type=float, default=30.0)
+    p.add_argument(
+        "--nsv",
+        action="store_true",
+        help="无变速：恒定下落速度（忽略 SV 绿线与 BPM 变化）；不加则按 lazer Sequential 变速",
+    )
     p.add_argument("--fps", type=int, default=60)
     p.add_argument("--no-hit-effects", action="store_true")
     p.add_argument("--no-background", action="store_true")
@@ -156,13 +162,27 @@ def main(argv: list[str] | None = None) -> int:
     if args.replay:
         _, replay_data = parse_osr(args.replay)
 
-    geom = build_geometry(block, scroll_speed=args.scroll_speed)
+    scroll_model = None if args.nsv else build_scroll_model(bm)
+    geom = build_geometry(block, scroll_speed=args.scroll_speed, scroll=scroll_model)
     star = f"{bm.title} [{bm.version}]"
     out = Path(args.out) if args.out else cache / "renders" / f"{args.id or 'local'}.mp4"
 
     print(f"谱面: {bm.title} [{bm.version}]  {keys}K")
     print(f"皮肤: {skin_path.name}  layout_json={skin.has_layout_json}")
     print(f"片段: [{start}, {end}]  fps={args.fps}  scroll={args.scroll_speed}")
+    if args.nsv:
+        print("滚动: NSV（无变速，Constant）")
+    elif scroll_model is not None:
+        summary = summarize(scroll_model)
+        if summary and not scroll_model.is_constant:
+            print(
+                f"滚动: 变速（lazer Sequential），倍率 {summary.min_multiplier:.3f}x ~ "
+                f"{summary.max_multiplier:.3f}x，控制点 {summary.point_count} 个"
+            )
+        else:
+            print("滚动: 恒速（谱面无 SV/BPM 变化）")
+    else:
+        print("滚动: 恒速（谱面无 timing 信息）")
     print(f"音频: {audio_path}")
     if args.dry_run:
         return 0

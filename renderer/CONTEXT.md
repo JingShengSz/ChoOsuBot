@@ -12,6 +12,10 @@ _Avoid_: approach time, scroll time, visible time
 User-facing mania speed setting in range 1–40; default target for this project is 30 (TimeRange ≈ 382 ms).
 _Avoid_: scroll rate, speed
 
+**NSV**:
+"No scroll velocity" — constant falling speed. Default scrolling follows lazer's Sequential algorithm (SV green lines and BPM changes both scale fall speed); NSV disables it (`--nsv`, API `nsv=1`, `-nsv` in the bot command).
+_Avoid_: 恒速模式 (use NSV / 无变速)
+
 **HoldNote**:
 A long note with a head, body, and tail spanning a time interval.
 _Avoid_: LN, long note, slider, hold

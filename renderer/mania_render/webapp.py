@@ -239,8 +239,15 @@ HTML = r"""<!doctype html>
         <input id="lead" type="number" min="0" max="5" step="0.5" placeholder="自动"/>
       </div>
     </div>
+    <div class="row2">
+      <div>
+        <label style="display:flex;gap:6px;align-items:center;margin-top:14px">
+          <input type="checkbox" id="nsv"/> 无变速（NSV）
+        </label>
+      </div>
+    </div>
     <button id="go">开始渲染</button>
-    <div class="hint">无 .osr 时走 FC Sim；有则 Combo/CPS/误差条/judgement 面板按回放。BarHitErrorMeter 仅 Replay 显示。</div>
+    <div class="hint">无 .osr 时走 FC Sim；有则 Combo/CPS/误差条/judgement 面板按回放。BarHitErrorMeter 仅 Replay 显示。默认按 lazer 方式变速（SV 绿线与 BPM 变化生效）；勾选 NSV 后恒定下落速度。</div>
     <div class="status" id="status">就绪。</div>
     <video id="player" controls hidden></video>
     <a class="dl" id="dl" hidden download>下载 MP4</a>
@@ -319,6 +326,7 @@ $('go').addEventListener('click', async () => {
   fd.append('fps', $('fps').value);
   if ($('range').value.trim()) fd.append('range', $('range').value.trim());
   if ($('lead').value !== '') fd.append('lead_in', $('lead').value);
+  if ($('nsv').checked) fd.append('nsv', '1');
   const f = $('osr').files[0];
   if (f) fd.append('osr', f);
   try {
@@ -515,7 +523,7 @@ def _multipart_fields(body: bytes, ctype: str) -> tuple[dict, dict]:
 def _run_job_webgl(job_id: str, bid: str, skin_key: str, scroll: float, fps: int,
                    range_s: str | None, lead_in: float | None, osr_path: Path | None,
                    bg_dim: float = 0.6, width: int = 0, height: int = 0,
-                   bitrate_kbps: int = 0) -> None:
+                   bitrate_kbps: int = 0, nsv: bool = False) -> None:
     """Render by driving the WebGL page in headless Chromium.
 
     Same job contract as `_run_job`: progress goes into JOBS and the finished file
@@ -550,6 +558,7 @@ def _run_job_webgl(job_id: str, bid: str, skin_key: str, scroll: float, fps: int
         webgl_render(
             job_id, bid, skin_key, osr_path=osr_path, scroll=scroll, bg_dim=bg_dim,
             range_s=range_s, width=width, height=height, bitrate_kbps=bitrate_kbps,
+            nsv=nsv,
             work_dir=CACHE / "webgl_work", out_path=out, ffmpeg=_find_ffmpeg(),
             progress=lambda pct, msg: set_("running", message=msg, percent=pct),
             chrome_host=CHROME_HOST, chrome_port=CHROME_PORT, timeout=limit,
@@ -568,9 +577,12 @@ def _run_job_webgl(job_id: str, bid: str, skin_key: str, scroll: float, fps: int
 
 
 def _run_job_mrm(job_id, bid, skin_key, scroll, fps, range_s, lead_in, osr_path,
-                 bg_dim=.6, width=540, height=960, bitrate_kbps=0):
+                 bg_dim=.6, width=540, height=960, bitrate_kbps=0, nsv=False):
     from .mrm_render import render
     from .renderer import _find_ffmpeg
+
+    # mrm 引擎由外部 Mania-Replay-Master 项目实现，滚动行为不受 NSV 开关影响。
+    del nsv
 
     def set_(state, **kw):
         with JOBS_LOCK:
@@ -610,7 +622,7 @@ def _dispatch_job(engine: str, *args) -> None:
 
 def _run_job(job_id: str, bid: str, skin_key: str, scroll: float, fps: int,             range_s: str | None, lead_in: float | None, osr_path: Path | None,
              bg_dim: float = 0.6, width: int = 0, height: int = 0,
-             bitrate_kbps: int = 0) -> None:
+             bitrate_kbps: int = 0, nsv: bool = False) -> None:
     # `bitrate_kbps` is accepted for signature parity with `_run_job_webgl` — both are
     # called through `_dispatch_job(*args)`. It is unused here on purpose: the Pillow
     # renderer encodes with a fixed CRF, not a target bitrate, and it must keep working as
@@ -620,6 +632,7 @@ def _run_job(job_id: str, bid: str, skin_key: str, scroll: float, fps: int,     
     from .cli import _pick_skin
     from .playfield import build_geometry
     from .renderer import Renderer
+    from .scroll import build_scroll_model
     from .skin import load_skin
 
     def set_(state, **kw):
@@ -665,7 +678,9 @@ def _run_job(job_id: str, bid: str, skin_key: str, scroll: float, fps: int,     
                 set_("running", message="回放为 Mirror 镜像谱面", percent=1)
 
         set_("running", message="渲染帧 0%…", percent=0)
-        geom = build_geometry(block, scroll_speed=scroll)
+        # 默认 lazer 式 Sequential 变速滚动；nsv 时回到恒定速度。
+        scroll_model = None if nsv else build_scroll_model(bm)
+        geom = build_geometry(block, scroll_speed=scroll, scroll=scroll_model)
         out = CACHE / "renders" / f"{job_id}_{bid}.mp4"
         r = Renderer(bm, audio_path, skin, geom, scroll_speed=scroll, fps=fps,
                      background=True, bg_path=bg_path, replay=replay, bg_dim=bg_dim)
@@ -1121,6 +1136,7 @@ class Handler(BaseHTTPRequestHandler):
             # Video bitrate in kbps. Like width/height: a request field, a server-side
             # default (MANIA_BITRATE), and the page told explicitly what to encode at.
             bitrate_kbps = int(fields.get("bitrate_kbps") or DEFAULT_BITRATE_KBPS)
+            nsv = (fields.get("nsv") or "").strip().lower() in ("1", "true", "yes", "on")
             dim = fields.get("bg_dim")
             bg_dim = float(dim) if dim not in (None, "") else 0.6
             bg_dim = min(1.0, max(0.0, bg_dim))
@@ -1172,7 +1188,7 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(
                 target=_dispatch_job, daemon=True,
                 args=(engine, job_id, bid, skin_key, scroll, fps, range_s, lead_in, osr_path,
-                      bg_dim, width, height, bitrate_kbps),
+                      bg_dim, width, height, bitrate_kbps, nsv),
             ).start()
             return _json(self, 200, {"id": job_id, "job": JOBS[job_id]})
         _json(self, 404, {"error": "not found"})

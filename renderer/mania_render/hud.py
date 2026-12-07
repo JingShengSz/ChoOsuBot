@@ -64,10 +64,10 @@ def build_fc_sim(bm: OsuBeatmap) -> FrameEvents:
     ev.judgements = []
     for h in sorted(bm.hit_objects, key=lambda x: x.start_time):
         ev.judgements.append(judge.Judgement(time=int(h.start_time), obj_start=int(h.start_time),
-                                             kind="head", result="perfect", offset=0.0))
+                                             column=int(h.column), kind="head", result="perfect", offset=0.0))
         if h.is_hold:
             ev.judgements.append(judge.Judgement(time=int(h.end_time), obj_start=int(h.end_time),
-                                                 kind="tail", result="perfect", offset=0.0))
+                                                 column=int(h.column), kind="tail", result="perfect", offset=0.0))
     ev.judgements.sort(key=lambda j: j.time)
     return ev
 
